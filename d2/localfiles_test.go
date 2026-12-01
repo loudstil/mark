@@ -78,7 +78,8 @@ func TestSharedDir(t *testing.T) {
 		{"/a/bc", "/a/b", "/a"},
 		{"/a", "/b", "/"},
 	} {
-		assert.Equal(t, c.want, sharedDir(c.a, c.b), "%s and %s", c.a, c.b)
+		a, b, want := filepath.FromSlash(c.a), filepath.FromSlash(c.b), filepath.FromSlash(c.want)
+		assert.Equal(t, want, sharedDir(a, b), "%s and %s", a, b)
 	}
 }
 
