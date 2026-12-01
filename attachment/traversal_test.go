@@ -3,6 +3,7 @@ package attachment
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -179,6 +180,11 @@ func TestMissingFileIsReportedByTheOpen(t *testing.T) {
 // the project, and the check sees that rather than the name with the link
 // cancelled out.
 func TestAbsoluteReferenceFollowsDotDotAfterALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip(`Windows takes a ".." from the name as written, before any link; ` +
+			"TestDotDotAfterALinkIsReadAsTheOpenReadsIt holds the check to that")
+	}
+
 	root, docs := project(t)
 
 	deep := filepath.Join(docs, "sub", "deeper")
@@ -205,4 +211,43 @@ func TestAbsoluteReferenceFollowsDotDotAfterALink(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(root, "inside.txt"), []byte("inside"), 0o600))
 	require.NoError(t, CheckReadable(docs, deep+"/back/inside.txt"))
 	require.NoError(t, CheckReadable(docs, deep+"/back/docs/../inside.txt"))
+}
+
+// TestDotDotAfterALinkIsReadAsTheOpenReadsIt: whichever way the system takes a
+// ".." after a link, the check sees the file the open reads. The name below
+// climbs out of the project if ".." cancels against the name as written, as
+// on Windows, and stays in docs if it climbs from the link's target, as on a
+// POSIX system; each place holds a file saying which it is.
+func TestDotDotAfterALinkIsReadAsTheOpenReadsIt(t *testing.T) {
+	root, docs := project(t)
+
+	target := filepath.Join(docs, "x", "y", "z")
+	require.NoError(t, os.MkdirAll(target, 0o755))
+	require.NoError(t, os.Symlink(target, filepath.Join(docs, "l")))
+
+	outside := filepath.Join(filepath.Dir(root), filepath.Base(root)+"-outside")
+	require.NoError(t, os.MkdirAll(outside, 0o755))
+	t.Cleanup(func() { _ = os.RemoveAll(outside) })
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "o.txt"), []byte("outside"), 0o600))
+
+	inside := filepath.Join(docs, filepath.Base(outside))
+	require.NoError(t, os.MkdirAll(inside, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(inside, "o.txt"), []byte("inside"), 0o600))
+
+	reference := docs + "/l/../../../" + filepath.Base(outside) + "/o.txt"
+	read, err := os.ReadFile(reference)
+	require.NoError(t, err)
+
+	for _, b := range []Boundary{"", BoundaryDocument} {
+		err := Root{}.WithBoundary(b).CheckReadable(docs, reference)
+
+		switch string(read) {
+		case "outside":
+			require.ErrorIs(t, err, ErrOutsideProject, "boundary %q: the open reads outside the project", b)
+		case "inside":
+			require.NoError(t, err, "boundary %q: the open reads inside docs", b)
+		default:
+			t.Fatalf("read %q", read)
+		}
+	}
 }
