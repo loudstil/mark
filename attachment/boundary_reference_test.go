@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -180,24 +181,56 @@ func (tr referenceTree) names(rng *rand.Rand, n int) []string {
 
 // absolute is name made absolute against the working directory without
 // cleaning it, so that a ".." after a link is still there to be followed.
+//
+// On Windows "\x" is on the working directory's drive, which filepath.Abs
+// knows, as the check does.
 func (tr referenceTree) absolute(name string) string {
 	if filepath.IsAbs(name) {
 		return name
 	}
 
+	if filepath.VolumeName(name) != "" || (name != "" && os.IsPathSeparator(name[0])) {
+		abs, err := filepath.Abs(name)
+		if err == nil {
+			return abs
+		}
+	}
+
 	return tr.work + "/" + name
+}
+
+// splitPath is name's volume, empty on a POSIX system, and its parts, split
+// at each separator the system has. Empty parts are left out.
+func splitPath(name string) (volume string, parts []string) {
+	volume = filepath.VolumeName(name)
+
+	return volume, strings.FieldsFunc(name[len(volume):], func(r rune) bool {
+		return r < 0x80 && os.IsPathSeparator(uint8(r))
+	})
+}
+
+// asWritten is name with each ".." cancelled against the name as written
+// where the system does that before following links: on Windows, not on a
+// POSIX system.
+func asWritten(name string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Clean(name)
+	}
+
+	return name
 }
 
 // errLoop is a chain of links too long to follow.
 var errLoop = errors.New("too many links")
 
 // physical is name, an absolute path, as the operating system walks it:
-// each link followed where it stands, and ".." taken from where the walk is
-// rather than from the name as written. It fails where a part is missing or
-// a chain of links does not end.
+// each link followed where it stands, and on a POSIX system ".." taken from
+// where the walk is rather than from the name as written (Windows cancels
+// it against the name first). It fails where a part is missing or a chain
+// of links does not end.
 func physical(name string) (string, error) {
-	rest := strings.Split(name, "/")
-	at := "/"
+	volume, rest := splitPath(asWritten(name))
+	at := volume + string(filepath.Separator)
 	links := 0
 
 	for len(rest) > 0 {
@@ -235,11 +268,17 @@ func physical(name string) (string, error) {
 			return "", err
 		}
 
-		if filepath.IsAbs(target) {
-			at = "/"
+		targetVolume, targetParts := splitPath(target)
+
+		switch {
+		case targetVolume != "":
+			at = targetVolume + string(filepath.Separator)
+		case target != "" && os.IsPathSeparator(target[0]):
+			// Rooted: the top of the volume the walk is on.
+			at = filepath.VolumeName(at) + string(filepath.Separator)
 		}
 
-		rest = append(strings.Split(target, "/"), rest...)
+		rest = append(targetParts, rest...)
 	}
 
 	return at, nil
@@ -249,10 +288,11 @@ func physical(name string) (string, error) {
 // with the rest of it appended as written: a file that is not there is still
 // somewhere, and a misspelt name is left for the open to report.
 func deepest(name string) string {
-	parts := strings.Split(name, "/")
+	volume, parts := splitPath(asWritten(name))
+	sep := string(filepath.Separator)
 
 	for i := len(parts); i >= 0; i-- {
-		walked, err := physical("/" + strings.Join(parts[:i], "/"))
+		walked, err := physical(volume + sep + strings.Join(parts[:i], sep))
 		if err == nil {
 			return filepath.Join(append([]string{walked}, parts[i:]...)...)
 		}
@@ -265,7 +305,8 @@ func deepest(name string) string {
 func under(root, file string) bool {
 	rel, err := filepath.Rel(root, file)
 
-	return err == nil && !filepath.IsAbs(rel) && rel != ".." && !strings.HasPrefix(rel, "../")
+	return err == nil && !filepath.IsAbs(rel) && rel != ".." &&
+		!strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // verdict is what the reference makes of a name: allowed, or refused by the
@@ -356,11 +397,13 @@ func inFS(dir, name string) (string, error) {
 			return "", err
 		}
 
-		if target == "" || filepath.IsAbs(target) {
+		// Absolute, or on Windows rooted or on a drive: not relative.
+		if target == "" || filepath.IsAbs(target) || filepath.VolumeName(target) != "" ||
+			os.IsPathSeparator(target[0]) {
 			return "", errOutward
 		}
 
-		rest = append(strings.Split(target, "/"), rest...)
+		rest = append(strings.Split(filepath.ToSlash(target), "/"), rest...)
 	}
 
 	return at, nil
