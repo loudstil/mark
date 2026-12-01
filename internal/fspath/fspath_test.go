@@ -45,9 +45,10 @@ func TestWithinComparesAsGiven(t *testing.T) {
 	assert.Equal(t, "..x", rel)
 }
 
-// TestResolveDeepestTakesDotDotFromTheLink: a ".." after a link climbs from
-// the link's target, as the open does, rather than cancelling the link's own
-// name, and still does when what follows is not there.
+// TestResolveDeepestTakesDotDotFromTheLink: a ".." after a link is taken as
+// the open takes it, and still is when what follows is not there: on a POSIX
+// system it climbs from the link's target, and on Windows it cancels the
+// link's own name.
 func TestResolveDeepestTakesDotDotFromTheLink(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
@@ -58,9 +59,23 @@ func TestResolveDeepestTakesDotDotFromTheLink(t *testing.T) {
 		t.Skipf("no symlinks here: %v", err)
 	}
 
+	climbed := "a"
+	if runtime.GOOS == "windows" {
+		climbed = "docs"
+	}
+
+	// The open says which it is.
+	for _, dir := range []string{"a", "docs"} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, dir, "x"), []byte(dir), 0o600))
+	}
+
 	link := root + "/docs/link/../x"
-	assert.Equal(t, filepath.Join(root, "a", "x"), ResolveDeepest(link))
-	assert.Equal(t, filepath.Join(root, "a", "missing", "x"), ResolveDeepest(root+"/docs/link/../missing/x"))
+	read, err := os.ReadFile(link)
+	require.NoError(t, err)
+	require.Equal(t, climbed, string(read))
+
+	assert.Equal(t, filepath.Join(root, climbed, "x"), ResolveDeepest(link))
+	assert.Equal(t, filepath.Join(root, climbed, "missing", "x"), ResolveDeepest(root+"/docs/link/../missing/x"))
 	assert.Equal(t, filepath.Join(root, "docs", "x"), ResolveDeepest(filepath.Join(root, "docs", "x")))
 	assert.Equal(t, root, ResolveDeepest(root+"/"))
 }

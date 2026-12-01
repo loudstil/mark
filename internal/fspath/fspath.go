@@ -4,6 +4,7 @@ package fspath
 
 import (
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -22,10 +23,18 @@ import (
 // exist: a name that is merely misspelled should be refused by the open, which
 // says so, rather than by the boundary, which would say something else.
 //
-// A ".." is taken from where the links before it lead, as the open takes it,
-// so path is not cleaned first: "docs/link/../x", with link pointing
-// elsewhere, opens a file beside link's target, not "docs/x".
+// A ".." is taken as the open takes it. On a POSIX system that is from where
+// the links before it lead, so path is not cleaned first: "docs/link/../x",
+// with link pointing elsewhere, opens a file beside link's target, not
+// "docs/x". Windows cancels each ".." against the name as written before it
+// follows any link, so there "docs/link/../x" opens "docs/x", and path is
+// cleaned first: resolved the POSIX way, the check would pass one file and
+// the open read another.
 func ResolveDeepest(path string) string {
+	if runtime.GOOS == "windows" {
+		path = filepath.Clean(path)
+	}
+
 	rest := ""
 	for {
 		if resolved, err := filepath.EvalSymlinks(path); err == nil {

@@ -888,6 +888,13 @@ func checkAttribute(key, value string) error {
 		return nil
 	}
 
+	// A Windows path with a drive letter, "C:/docs/x.png", is a local file
+	// rather than a URL with the scheme "c", and is held to the boundary as
+	// any other path is. VolumeName is empty on every other system.
+	if trimmed := strings.TrimSpace(value); filepath.IsAbs(trimmed) && filepath.VolumeName(trimmed) != "" {
+		return nil
+	}
+
 	scheme, _, found := strings.Cut(strings.ToLower(strings.TrimSpace(value)), ":")
 	if !found {
 		// A relative reference, which the bundler decides about separately.

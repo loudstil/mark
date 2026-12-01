@@ -6,7 +6,7 @@ on:
   push:
     branches:
     - master
-    - windows-support
+    - feature/windows_compile
   pull_request:
   workflow_dispatch:
 
@@ -28,9 +28,11 @@ jobs:
 
     # Same suite as Linux CI, minus -race (needs cgo on Windows).
     # Diagram tests that need merman are skipped when it is absent.
+    # The attachment package's boundary reference test resolves ~150k paths
+    # through symlinks, which takes minutes on Windows: past the 10m default.
     - name: Run unit tests
       shell: bash
-      run: go test ./... -count=1
+      run: go test ./... -count=1 -timeout 30m
 
   windows-build:
     name: windows-build
@@ -66,12 +68,16 @@ jobs:
       if: matrix.goarch == 'amd64'
       shell: pwsh
       run: |
+        $PSNativeCommandUseErrorActionPreference = $true
         .\mark.exe --version
-        New-Item -ItemType Directory -Force docs\sub | Out-Null
-        Set-Content docs\index.md "<!-- Title: Smoke -->`n`n# Hello`n`n![img](sub/pic.png)"
-        Set-Content docs\sub\page.md "<!-- Title: Sub -->`n`nSee [index](../index.md)"
-        [IO.File]::WriteAllBytes("docs\sub\pic.png", [Convert]::FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="))
-        .\mark.exe --compile-only --files "docs/**/*.md"
+        New-Item -ItemType Directory -Force smoke\sub | Out-Null
+        Set-Content smoke\index.md "<!-- Title: Smoke -->`n`n# Hello`n`n![img](sub/pic.png)"
+        Set-Content smoke\sub\page.md "<!-- Title: Sub -->`n`nSee [index](../index.md)"
+        [IO.File]::WriteAllBytes("smoke\sub\pic.png", [Convert]::FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="))
+        $out = .\mark.exe publish --compile-only --space SMOKE --files "smoke/**/*.md" | Out-String
+        $out
+        # The image path must be flattened with "_", not "\", on Windows too.
+        if ($out -notmatch 'ri:filename="sub_pic.png"') { throw "unexpected attachment name in output" }
 
     - name: Upload mark.exe
       uses: actions/upload-artifact@v5

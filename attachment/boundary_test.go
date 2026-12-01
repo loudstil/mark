@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"testing/fstest"
 
@@ -65,7 +66,7 @@ func TestBoundaryDocumentRefusesOutsideTheDocumentsDirectory(t *testing.T) {
 	for _, name := range []string{"../other-doc/file.pdf", "../other-doc/*.pdf", "linked.pdf"} {
 		_, err := ResolveLocalAttachments(root, docs, []string{name})
 		require.ErrorIs(t, err, ErrOutsideProject, name)
-		assert.Contains(t, err.Error(), "the document's directory "+`"`+docs+`": `+boundarySetting, name)
+		assert.Contains(t, err.Error(), "the document's directory "+strconv.Quote(docs)+": "+boundarySetting, name)
 
 		_, err = ResolveLocalAttachment(root, docs, name)
 		require.ErrorIs(t, err, ErrOutsideProject, name)
@@ -88,19 +89,19 @@ func TestBoundaryRefusalNamesTheSettingAndTheDirectory(t *testing.T) {
 	err := Root{}.WithBoundary(BoundaryDocument).CheckReadable(".", "../other-doc/file.pdf")
 	require.ErrorIs(t, err, ErrOutsideProject)
 	assert.Equal(t, ErrOutsideProject.Error()+`: "../other-doc/file.pdf" resolves to `+file+
-		`, which is outside both "`+docs+`" and the directory mark is running in, the default boundary, `+
+		", which is outside both "+strconv.Quote(docs)+` and the directory mark is running in, the default boundary, `+
 		`which Rendering.AttachmentRoot (--attachment-root) "document" narrows and never widens; `+
 		`publish from a directory that contains it`, err.Error())
 
 	err = Root{}.WithBoundary("images").CheckReadable(".", "notes.pdf")
 	require.ErrorIs(t, err, ErrOutsideProject)
 	assert.Equal(t, ErrOutsideProject.Error()+`: "notes.pdf" resolves to `+filepath.Join(docs, "notes.pdf")+
-		`, which is outside "`+filepath.Join(docs, "images")+
-		`", the directory Rendering.AttachmentRoot (--attachment-root) names`, err.Error())
+		", which is outside "+strconv.Quote(filepath.Join(docs, "images"))+
+		`, the directory Rendering.AttachmentRoot (--attachment-root) names`, err.Error())
 
 	_, err = ResolveLocalAttachment(Root{}.WithBoundary(BoundaryDocument), ".", "../other-doc/file.pdf")
 	require.ErrorIs(t, err, ErrOutsideProject)
-	assert.Contains(t, err.Error(), `both "`+docs+`"`)
+	assert.Contains(t, err.Error(), "both "+strconv.Quote(docs))
 }
 
 // TestBoundaryDocumentAllowsBelowTheDocument: the document's directory and
@@ -339,11 +340,15 @@ func TestBoundaryDocumentThroughASymlinkedWorkingDirectory(t *testing.T) {
 func TestBoundaryThroughASymlinkedWorkingDirectory(t *testing.T) {
 	layouts := map[string]func(top string) (real, cwd string){
 		"link above the repository": func(top string) (string, string) {
+			// Made first: Windows links to a directory only if one is there.
+			require.NoError(t, os.MkdirAll(filepath.Join(top, "real"), 0o755))
 			require.NoError(t, os.Symlink(filepath.Join(top, "real"), filepath.Join(top, "via")))
 
 			return filepath.Join(top, "real", "repo"), filepath.Join(top, "via", "repo")
 		},
 		"repository is the link": func(top string) (string, string) {
+			// Made first: Windows links to a directory only if one is there.
+			require.NoError(t, os.MkdirAll(filepath.Join(top, "real"), 0o755))
 			require.NoError(t, os.Symlink(filepath.Join(top, "real"), filepath.Join(top, "repo")))
 
 			return filepath.Join(top, "real"), filepath.Join(top, "repo")

@@ -16,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -419,17 +418,14 @@ func TestRenderSVGWillNotReadOutsideTheProject(t *testing.T) {
 	t.Chdir(project)
 
 	for _, reference := range []string{secret, "../../" + filepath.Base(outside) + "/id_rsa"} {
-		// A drive letter reads as a URL scheme, so d2 refuses a Windows absolute
-		// path as an address before the project boundary is consulted.
-		refused := "outside"
-		if filepath.IsAbs(reference) && runtime.GOOS == "windows" {
-			reference, refused = filepath.ToSlash(reference), "address"
-		}
+		// A Windows path with a drive letter is a file like any other, held to
+		// the boundary rather than refused as a "c:" address.
+		reference = filepath.ToSlash(reference)
 
 		_, err := Render(context.Background(), "outside", []byte("a: {icon: "+reference+"}\na -> b\n"), Options{Output: imageformat.SVG, InputPath: document, Scale: 1.0})
 		require.Error(t, err, "reference %q", reference)
 
-		assert.Contains(t, err.Error(), refused)
+		assert.ErrorIs(t, err, attachment.ErrOutsideProject)
 	}
 }
 
