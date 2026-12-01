@@ -6,7 +6,7 @@ on:
   push:
     branches:
     - master
-    - windows-support
+    - feature/windows_compile
   pull_request:
   workflow_dispatch:
 
@@ -66,12 +66,16 @@ jobs:
       if: matrix.goarch == 'amd64'
       shell: pwsh
       run: |
+        $PSNativeCommandUseErrorActionPreference = $true
         .\mark.exe --version
         New-Item -ItemType Directory -Force docs\sub | Out-Null
         Set-Content docs\index.md "<!-- Title: Smoke -->`n`n# Hello`n`n![img](sub/pic.png)"
         Set-Content docs\sub\page.md "<!-- Title: Sub -->`n`nSee [index](../index.md)"
         [IO.File]::WriteAllBytes("docs\sub\pic.png", [Convert]::FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="))
-        .\mark.exe --compile-only --files "docs/**/*.md"
+        $out = .\mark.exe publish --compile-only --space SMOKE --files "docs/**/*.md" | Out-String
+        $out
+        # The image path must be flattened with "_", not "\", on Windows too.
+        if ($out -notmatch 'ri:filename="sub_pic.png"') { throw "unexpected attachment name in output" }
 
     - name: Upload mark.exe
       uses: actions/upload-artifact@v5
