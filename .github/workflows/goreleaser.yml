@@ -29,4 +29,4 @@ jobs:
         version: "~> 2"
         args: release --clean
       env:
-        GITHUB_TOKEN: ${{ secrets.TOKEN }}
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

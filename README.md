@@ -78,6 +78,20 @@ go install github.com/kovetskiy/mark/v17/cmd/mark@latest
 
 [Download a release from the Releases page](https://github.com/kovetskiy/mark/releases)
 
+### Windows
+
+Download `mark-windows-amd64` (or `arm64`) from the latest run of the
+**windows** workflow in this repository's Actions tab, or the
+`mark_Windows_x86_64.zip` asset of a tagged release, and put `mark.exe` on
+your `PATH`. To build it yourself:
+
+```powershell
+$env:CGO_ENABLED="0"; go build -trimpath -o mark.exe ./cmd/mark
+```
+
+Use forward slashes in `--files` globs (`docs/**/*.md`), and quote them so
+PowerShell does not expand them.
+
 ### Docker
 
 ```bash
